@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>miproxy — Proxy Local (Español)</title>
+  <style>
+    :root { --bg:#0b1410; --panel:#112119; --panel2:#162b21; --border:#234736; --text:#e4f5ec; --muted:#8fb8a3; --accent:#22c55e; --accent-soft:rgba(34,197,94,.16); --warn:#eab308; }
+    * { box-sizing: border-box; }
+    body { margin:0; font-family:ui-sans-serif,system-ui,-apple-system,sans-serif; background:var(--bg); color:var(--text); height:100vh; display:flex; flex-direction:column; }
+    header { display:flex; flex-wrap:wrap; gap:6px; align-items:center; padding:8px 12px; background:var(--panel); border-bottom:1px solid var(--border); }
+    .brand { font-weight:700; color:var(--accent); }
+    button, input, select, textarea { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:5px 8px; font-size:12px; }
+    button { cursor:pointer; white-space:nowrap; }
+    button.primary { background:var(--accent); color:#062110; font-weight:600; border:none; }
+    button.active { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
+    button.danger { border-color:rgba(239,68,68,.55); color:#fca5a5; }
+    .split { display:grid; grid-template-columns:43% 57%; flex:1; min-height:0; }
+    .pane { display:flex; flex-direction:column; min-height:0; border-right:1px solid var(--border); }
+    .toolbar { display:flex; gap:6px; padding:7px 8px; background:var(--panel); border-bottom:1px solid var(--border); flex-wrap:wrap; align-items:center; }
+    .col-hdr, .row { display:grid; grid-template-columns:54px 58px minmax(0,1fr) 52px 60px; gap:8px; padding:6px 10px; font-size:12px; align-items:center; }
+    .col-hdr { background:var(--panel2); color:var(--muted); font-size:11px; border-bottom:1px solid var(--border); }
+    .row { border-bottom:1px solid rgba(35,71,54,.45); cursor:pointer; }
+    .row:hover, .row.selected { background:var(--accent-soft); }
+    .url-cell { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    .list { flex:1; overflow:auto; }
+    .st { text-align:center; font-weight:600; border-radius:4px; padding:1px 4px; font-size:11px; }
+    .st-2 { background:rgba(34,197,94,.18); color:#86efac; }
+    .st-3 { background:rgba(56,189,248,.18); color:#7dd3fc; }
+    .st-4 { background:rgba(234,179,8,.18); color:#fde047; }
+    .st-5 { background:rgba(239,68,68,.2); color:#fca5a5; }
+    .tabs { display:flex; gap:3px; padding:6px 8px; background:var(--panel); border-bottom:1px solid var(--border); overflow-x:auto; flex-wrap:nowrap; scrollbar-width:none; }
+    .tabs .tab { padding:4px 7px; font-size:11px; }
+    .content { flex:1; overflow:auto; padding:10px; }
+    pre.code { margin:0; white-space:pre-wrap; word-break:break-word; font-family:ui-monospace,SFMono-Regular,monospace; font-size:12px; background:#07100c; padding:10px; border-radius:6px; border:1px solid var(--border); }
+    .badge { padding:2px 6px; border-radius:4px; font-size:11px; background:var(--panel2); border:1px solid var(--border); color:var(--muted); }
+    .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+    .hidden { display:none; }
+    .flag-warn { color:#fca5a5; font-weight:700; }
+    .flag-ok { color:#86efac; font-weight:700; }
+  </style>
+</head>
+<body>
+  <header>
+    <span class="brand">miproxy</span>
+    <button id="btnIntercept" onclick="toggleIntercept()">Interceptor: OFF</button>
+    <input id="scopeInput" placeholder="Alcance (ej. localhost)" style="width:160px" />
+    <button onclick="saveScope()">Guardar</button>
+    <button onclick="clearScope()">Limpiar</button>
+    <button onclick="addSelectedHostToScope()">+ Host</button>
+    <span id="scopeBadge" class="badge">Alcance: todo</span>
+    <span id="tlsBadge" class="badge">TLS: estricto</span>
+    <button onclick="exportHAR()">Exportar .HAR</button>
+    <button onclick="document.getElementById('harFile').click()">Importar .HAR</button>
+    <input id="harFile" type="file" accept=".har,application/json" class="hidden" onchange="importHAR(this)" />
+  </header>
+
+  <div class="split">
+    <section class="pane">
+      <div class="toolbar">
+        <input id="filterInput" placeholder="Filtrar historial..." oninput="renderHistory()" style="flex:1;min-width:100px" />
+        <button id="noiseBtn" class="active" onclick="toggleNoise()">Ruido: ON</button>
+        <button id="viewHistBtn" class="active" onclick="switchLeft('history')">Historial</button>
+        <button id="viewMapBtn" onclick="switchLeft('sitemap')">Árbol</button>
+        <button class="danger" onclick="clearHistory()">Limpiar</button>
+      </div>
+      <div class="col-hdr"><span>ID</span><span>Método</span><span>URL</span><span style="text-align:center">Estado</span><span style="text-align:right">Tiempo</span></div>
+      <div id="historyList" class="list"></div>
+      <div id="sitemapList" class="list hidden" style="padding:10px"></div>
+    </section>
+
+    <section class="pane" style="border-right:none">
+      <div class="tabs">
+        <button class="tab active" data-tab="detalle" onclick="switchTab('detalle')">Detalle</button>
+        <button class="tab" data-tab="repeater" onclick="switchTab('repeater')">Repeater</button>
+        <button class="tab" data-tab="interceptor" onclick="switchTab('interceptor')">Cola</button>
+        <button class="tab" data-tab="encoder" onclick="switchTab('encoder')">JWT / Codif.</button>
+        <button class="tab" data-tab="rules" onclick="switchTab('rules')">Match & Replace</button>
+        <button class="tab" data-tab="intruder" onclick="switchTab('intruder')">Intruder</button>
+        <button class="tab" data-tab="autorize" onclick="switchTab('autorize')">Autorize</button>
+        <button class="tab" data-tab="paramminer" onclick="switchTab('paramminer')">Param Miner</button>
+        <button class="tab" data-tab="diff" onclick="switchTab('diff')">Comparador</button>
+        <button class="tab" data-tab="preview" onclick="switchTab('preview')">HTML</button>
+        <button class="tab" data-tab="scanner" onclick="switchTab('scanner')">Escáner</button>
+      </div>
+
+      <div id="tab-detalle" class="content">
+        <div class="toolbar" style="padding:0 0 8px 0;background:none;border:none">
+          <button onclick="copyCurl()">Copiar cURL</button>
+          <button onclick="sendSelectedToRepeater()">A Repeater</button>
+          <button onclick="sendSelectedToAutorize()">A Autorize</button>
+          <button onclick="sendSelectedToParamMiner()">A Param Miner</button>
+          <select id="entryColor" onchange="saveMeta()"><option value="">Sin color</option><option value="#22c55e">Verde</option><option value="#eab308">Amarillo</option><option value="#ef4444">Rojo</option></select>
+          <input id="entryNote" placeholder="Nota..." onchange="saveMeta()" style="flex:1;min-width:80px" />
+        </div>
+        <pre id="detailCode" class="code"></pre>
+      </div>
+
+      <div id="tab-repeater" class="content hidden">
+        <div style="display:flex;gap:6px;margin-bottom:8px">
+          <select id="repMethod"><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option><option>PATCH</option></select>
+          <input id="repURL" style="flex:1" />
+          <label class="badge"><input id="repFollow" type="checkbox" /> Redirects</label>
+          <button class="primary" onclick="runRepeater()">Enviar</button>
+        </div>
+        <div class="grid2">
+          <textarea id="repHeaders" rows="4">{}</textarea>
+          <textarea id="repBody" rows="4"></textarea>
+        </div>
+        <pre id="repOutput" class="code" style="margin-top:8px"></pre>
+      </div>
+
+      <div id="tab-interceptor" class="content hidden">
+        <button onclick="loadPending()">Actualizar</button>
+        <button class="danger" onclick="dropAllPending()">Descartar todas</button>
+        <div id="pendingList" style="margin-top:8px"></div>
+      </div>
+
+      <div id="tab-encoder" class="content hidden">
+        <textarea id="encInput" rows="3" style="width:100%" placeholder="Pega un JWT para decodificar o texto..."></textarea>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin:6px 0">
+          <button onclick="decodeJWT()">Decodificar JWT</button>
+          <button onclick="encOp('b64e')">Base64 Enc</button>
+          <button onclick="encOp('b64d')">Base64 Dec</button>
+          <button onclick="encOp('urle')">URL Enc</button>
+        </div>
+        <div class="grid2" style="margin-top:6px">
+          <textarea id="jwtHeader" rows="5" placeholder='Header JSON, ej. {"alg":"HS256","typ":"JWT"}'></textarea>
+          <textarea id="jwtPayload" rows="5" placeholder='Payload JSON, ej. {"sub":"123"}'></textarea>
+        </div>
+        <div style="display:flex;gap:6px;margin-top:6px;align-items:center">
+          <select id="jwtAlg"><option value="none">alg: none</option><option value="HS256">HS256 (HMAC)</option></select>
+          <input id="jwtSecret" placeholder="Clave secreta HMAC" style="flex:1" />
+          <button class="primary" onclick="signJWT()">Re-generar JWT</button>
+        </div>
+        <pre id="encOutput" class="code" style="margin-top:8px"></pre>
+      </div>
+
+      <div id="tab-rules" class="content hidden">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">
+          <select id="ruleTarget"><option value="header">header</option><option value="body">body</option></select>
+          <input id="ruleName" placeholder="Nombre header" />
+          <input id="ruleSearch" placeholder="Buscar" />
+          <input id="ruleReplace" placeholder="Reemplazar" />
+          <label class="badge"><input id="ruleRegex" type="checkbox" /> Regex</label>
+          <button class="primary" onclick="addRule()">Añadir</button>
+        </div>
+        <div id="rulesList"></div>
+      </div>
+
+      <div id="tab-intruder" class="content hidden">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          <select id="intMethod"><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option></select>
+          <input id="intURL" style="flex:1" placeholder="URL con §" />
+          <select id="intAttackType"><option value="sniper">Sniper</option><option value="battering">Battering ram</option><option value="cluster">Cluster bomb</option><option value="pitchfork">Pitchfork</option></select>
+          <select id="intProcessMode"><option value="none">Sin proceso</option><option value="base64">Base64</option><option value="url">URL</option><option value="hex">Hex</option><option value="md5">MD5</option><option value="sha1">SHA1</option><option value="sha256">SHA256</option></select>
+          <button class="primary" onclick="runIntruder()">Iniciar</button>
+        </div>
+        <input id="intGrep" placeholder="Grep extraer" style="width:100%;margin-bottom:6px" />
+        <div class="grid2">
+          <textarea id="intPayloads1" rows="4" placeholder="Set 1"></textarea>
+          <textarea id="intPayloads2" rows="4" placeholder="Set 2"></textarea>
+        </div>
+        <pre id="intResults" class="code" style="margin-top:8px"></pre>
+      </div>
+
+      <div id="tab-autorize" class="content hidden">
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <select id="autMethod"><option>GET</option><option>POST</option><option>PUT</option><option>DELETE</option></select>
+          <input id="autURL" style="flex:1" placeholder="URL objetivo" />
+          <label class="badge"><input id="autExpectDenied" type="checkbox" checked /> Esperar denegado (401/403)</label>
+          <button class="primary" onclick="runAutorize()">Probar acceso</button>
+        </div>
+        <div class="grid2" style="margin-bottom:6px">
+          <input id="autSecondCookie" placeholder="Cookie de 2ª sesión (ej. session=user2)" />
+          <input id="autSecondAuth" placeholder="Authorization de 2ª sesión (ej. Bearer ...)" />
+        </div>
+        <textarea id="autHeaders" rows="4" style="width:100%" placeholder="Encabezados base JSON"></textarea>
+        <pre id="autResults" class="code" style="margin-top:8px"></pre>
+      </div>
+
+      <div id="tab-paramminer" class="content hidden">
+        <div style="display:flex;gap:6px;margin-bottom:6px">
+          <select id="pmMethod"><option>GET</option><option>POST</option></select>
+          <input id="pmURL" style="flex:1" placeholder="URL objetivo" />
+          <select id="pmTarget"><option value="query">Query</option><option value="header">Header</option></select>
+          <button class="primary" onclick="runParamMiner()">Buscar parámetros</button>
+        </div>
+        <textarea id="pmNames" rows="4" style="width:100%">debug
+admin
+test
+redirect
+callback
+X-Forwarded-Host
+X-Original-URL</textarea>
+        <pre id="pmResults" class="code" style="margin-top:8px"></pre>
+      </div>
+
+      <div id="tab-diff" class="content hidden">
+        <div style="display:flex;gap:6px;margin-bottom:8px">
+          <input id="diffA" type="number" placeholder="ID A" style="width:90px" />
+          <input id="diffB" type="number" placeholder="ID B" style="width:90px" />
+          <button onclick="runDiff()">Comparar</button>
+        </div>
+        <div class="grid2"><pre id="diffOutA" class="code"></pre><pre id="diffOutB" class="code"></pre></div>
+      </div>
+
+      <div id="tab-preview" class="content hidden">
+        <iframe id="htmlFrame" sandbox="" style="width:100%;height:70vh;background:#fff;border:none;border-radius:6px"></iframe>
+      </div>
+
+      <div id="tab-scanner" class="content hidden">
+        <pre id="scannerOut" class="code"></pre>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const NOISE = ['firefox-portal-detection.com','push.services.mozilla.com','play.google.com','sentry.io','telemetry'];
+    let entries=[], lastID=0, selected=null, hideNoise=true, rules=[];
+
+    async function loadInfo(){ const d = await (await fetch('/api/info')).json(); document.getElementById('tlsBadge').textContent = d.insecureTLS ? 'TLS: opt-in' : 'TLS: estricto'; }
+    async function loadScope(){ const d = await (await fetch('/api/scope')).json(); const s = d.scope||[]; document.getElementById('scopeInput').value = s.join(', '); document.getElementById('scopeBadge').textContent = s.length?`Alcance: ${s.length}`:'Alcance: todo'; }
+    async function saveScope(){ const s = document.getElementById('scopeInput').value.split(',').map(x=>x.trim()).filter(Boolean); await fetch('/api/scope',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scope:s})}); loadScope(); }
+    async function clearScope(){ document.getElementById('scopeInput').value=''; await saveScope(); }
+    async function addSelectedHostToScope(){ if(!selected?.host)return; const h=selected.host.split(':')[0]; const cur=document.getElementById('scopeInput').value.split(',').map(x=>x.trim()).filter(Boolean); if(!cur.includes(h))cur.push(h); document.getElementById('scopeInput').value=cur.join(', '); await saveScope(); }
+
+    async function loadHistory(inc=false){
+      const batch = await (await fetch(inc&&lastID?'/api/history?since_id='+lastID:'/api/history')).json();
+      if(!inc) entries=batch;
+      else if(batch.length){ const m=new Map(entries.map(e=>[e.id,e])); batch.forEach(e=>m.set(e.id,e)); entries=[...m.values()].sort((a,b)=>a.id-b.id); }
+      if(entries.length) lastID=entries[entries.length-1].id;
+      renderHistory();
+    }
+    function renderHistory(){
+      const q = document.getElementById('filterInput').value.toLowerCase().trim();
+      const box = document.getElementById('historyList'); box.textContent='';
+      entries.filter(e=>{ if(hideNoise && NOISE.some(n=>(e.host||'').toLowerCase().includes(n))) return false; return !q || (e.url||'').toLowerCase().includes(q) || (e.method||'').toLowerCase().includes(q); })
+        .slice().reverse().forEach(e=>{
+          const r=document.createElement('div'); r.className='row'+(selected?.id===e.id?' selected':''); if(e.color) r.style.borderLeft='4px solid '+e.color;
+          r.onclick=()=>selectEntry(e.id);
+          const stCls = e.status>=500?'st st-5':e.status>=400?'st st-4':e.status>=300?'st st-3':'st st-2';
+          r.innerHTML=`<span>#${e.id}</span><span>${e.method}</span><span class="url-cell" title="${e.url}">${e.url}</span><span class="${stCls}">${e.status}</span><span style="text-align:right">${e.durationMs>0?e.durationMs+'ms':'<1ms'}</span>`;
+          box.appendChild(r);
+        });
+    }
+    function toggleNoise(){ hideNoise=!hideNoise; const b=document.getElementById('noiseBtn'); b.textContent='Ruido: '+(hideNoise?'ON':'OFF'); b.classList.toggle('active',hideNoise); renderHistory(); }
+    async function clearHistory(){ if(!confirm('¿Archivar y limpiar?'))return; await fetch('/api/history/clear',{method:'POST'}); entries=[]; lastID=0; selected=null; renderHistory(); }
+
+    async function selectEntry(id){
+      selected = await (await fetch('/api/entry?id='+id)).json();
+      document.getElementById('entryColor').value = selected.color||'';
+      document.getElementById('entryNote').value = selected.note||'';
+      document.getElementById('detailCode').textContent = selected.rawReq+'\n\n---\n\n'+selected.rawResp;
+      document.getElementById('htmlFrame').srcdoc = selected.respBody||'';
+      document.getElementById('scannerOut').textContent = (selected.findings||[]).map(f=>`[${f.severity}] ${f.title}: ${f.detail}`).join('\n')||'Sin hallazgos.';
+      renderHistory();
+    }
+    async function saveMeta(){ if(!selected)return; await fetch('/api/entry?id='+selected.id,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({color:document.getElementById('entryColor').value,note:document.getElementById('entryNote').value})}); loadHistory(false); }
+    function copyCurl(){ if(!selected)return; navigator.clipboard?.writeText(`curl -i -X ${selected.method} '${selected.url}'`); }
+    function sendSelectedToRepeater(){ if(!selected)return; repMethod.value=selected.method; repURL.value=selected.url; repHeaders.value=JSON.stringify(selected.reqHeaders||{},null,2); repBody.value=selected.reqBody||''; switchTab('repeater'); }
+    function sendSelectedToAutorize(){ if(!selected)return; autMethod.value=selected.method; autURL.value=selected.url; autHeaders.value=JSON.stringify(selected.reqHeaders||{},null,2); switchTab('autorize'); }
+    function sendSelectedToParamMiner(){ if(!selected)return; pmMethod.value=selected.method; pmURL.value=selected.url; switchTab('paramminer'); }
+
+    async function runRepeater(){
+      const d = await (await fetch('/api/resend',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:repMethod.value,url:repURL.value,headers:JSON.parse(repHeaders.value||'{}'),body:repBody.value,followRedirects:repFollow.checked})})).json();
+      repOutput.textContent = `Estado: ${d.status} | ${d.sizeBytes}B | ${d.durationMs}ms\n\n`+d.body;
+    }
+
+    function decodeJWT(){
+      const parts = encInput.value.trim().split('.');
+      if(parts.length<2){ encOutput.textContent='JWT inválido'; return; }
+      const dec = s => JSON.stringify(JSON.parse(atob(s.replace(/-/g,'+').replace(/_/g,'/'))),null,2);
+      jwtHeader.value = dec(parts[0]); jwtPayload.value = dec(parts[1]);
+    }
+    async function signJWT(){
+      const d = await (await fetch('/api/jwt/sign',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({header:jwtHeader.value,payload:jwtPayload.value,alg:jwtAlg.value,secret:jwtSecret.value})})).json();
+      encOutput.textContent = d.token || 'Error';
+    }
+    function encOp(op){
+      const s=encInput.value;
+      if(op==='b64e') encOutput.textContent=btoa(unescape(encodeURIComponent(s)));
+      if(op==='b64d') encOutput.textContent=decodeURIComponent(escape(atob(s.trim())));
+      if(op==='urle') encOutput.textContent=encodeURIComponent(s);
+    }
+
+    async function runAutorize(){
+      const d = await (await fetch('/api/autorize',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:autMethod.value,url:autURL.value,headers:JSON.parse(autHeaders.value||'{}'),secondCookie:autSecondCookie.value,secondAuth:autSecondAuth.value,expectDenied:autExpectDenied.checked})})).json();
+      autResults.innerHTML = `${d.summary}\nSin Auth: <span class="${d.flagNoAuth?'flag-warn':'flag-ok'}">${d.flagNoAuth?'POSIBLE ACCESO NO DENEGADO':'OK'}</span>\nUsuario 2: <span class="${d.flagSecond?'flag-warn':'flag-ok'}">${d.flagSecond?'POSIBLE IDOR / ACCESO NO DENEGADO':'OK'}</span>`;
+    }
+
+    async function runParamMiner(){
+      const names = pmNames.value.split('\n').map(x=>x.trim()).filter(Boolean);
+      const d = await (await fetch('/api/param-miner',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({method:pmMethod.value,url:pmURL.value,headers:selected?.reqHeaders||{},target:pmTarget.value,names})})).json();
+      pmResults.textContent = (d.results||[]).map(r=>`${r.changed?'[CAMBIO]':'[igual]'} ${r.name} -> ${r.status} (${r.size}B)`).join('\n');
+    }
+
+    async function loadRules(){ rules = await (await fetch('/api/rules')).json(); rulesList.innerHTML = rules.map((r,i)=>`<div style="margin-bottom:6px"><input type="checkbox" ${r.enabled?'checked':''} onchange="rules[${i}].enabled=this.checked;saveRules()"/> [${r.target}] ${r.name} <button class="danger" onclick="rules.splice(${i},1);saveRules()">Borrar</button></div>`).join(''); }
+    async function addRule(){ rules.push({id:'r-'+Date.now(),enabled:true,target:ruleTarget.value,name:ruleName.value,search:ruleSearch.value,replace:ruleReplace.value,isRegex:ruleRegex.checked}); await saveRules(); }
+    async function saveRules(){ await fetch('/api/rules',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rules)}); loadRules(); }
+
+    async function runIntruder(){
+      const s1=intPayloads1.value.split('\n').map(x=>x.trim()).filter(Boolean), s2=intPayloads2.value.split('\n').map(x=>x.trim()).filter(Boolean);
+      const rows = await (await fetch('/api/intruder',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({attackType:intAttackType.value,method:intMethod.value,url:intURL.value,marker:'§',payloadSets:s2.length?[s1,s2]:[s1],processMode:intProcessMode.value,grepPattern:intGrep.value,requestsPerSec:2})})).json();
+      intResults.textContent = rows.map(r=>`${(r.payloads||[]).join(',')} -> ${r.status} (${r.sizeBytes}B) grep=${(r.grepMatches||[]).join(';')}`).join('\n');
+    }
+
+    async function runDiff(){
+      const a = await (await fetch('/api/entry?id='+diffA.value)).json(), b = await (await fetch('/api/entry?id='+diffB.value)).json();
+      const la=(a.respBody||'').split('\n'), lb=(b.respBody||'').split('\n'), max=Math.max(la.length,lb.length);
+      diffOutA.textContent = Array.from({length:max},(_,i)=>(la[i]!==lb[i]?'! ':'  ')+(la[i]||'')).join('\n');
+      diffOutB.textContent = Array.from({length:max},(_,i)=>(la[i]!==lb[i]?'! ':'  ')+(lb[i]||'')).join('\n');
+    }
+
+    async function toggleIntercept(){ const d = await (await fetch('/api/intercept/toggle',{method:'POST'})).json(); btnIntercept.textContent='Interceptor: '+(d.enabled?'ON':'OFF'); }
+    async function loadPending(){ const list = await (await fetch('/api/intercept/pending')).json(); pendingList.textContent = JSON.stringify(list,null,2); }
+    async function dropAllPending(){ await fetch('/api/intercept/drop-all',{method:'POST'}); loadPending(); }
+    function exportHAR(){ const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify({log:{version:'1.2',entries}})],{type:'application/json'})); a.download='miproxy.har'; a.click(); }
+    async function importHAR(inp){ const f=inp.files?.[0]; if(!f)return; await fetch('/api/har/import',{method:'POST',headers:{'Content-Type':'application/json'},body:await f.text()}); loadHistory(false); }
+    function switchLeft(m){ historyList.classList.toggle('hidden',m!=='history'); sitemapList.classList.toggle('hidden',m!=='sitemap'); if(m==='sitemap') loadSitemap(); }
+    async function loadSitemap(){ const map = await (await fetch('/api/sitemap')).json(); sitemapList.textContent = JSON.stringify(map,null,2); }
+    function switchTab(name){ document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===name)); document.querySelectorAll('[id^="tab-"]').forEach(el=>el.classList.toggle('hidden',el.id!=='tab-'+name)); if(name==='rules')loadRules(); if(name==='interceptor')loadPending(); }
+
+    loadInfo(); loadScope(); loadHistory(false); setInterval(()=>loadHistory(true),3000);
+  </script>
+</body>
+</html>
